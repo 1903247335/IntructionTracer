@@ -1,0 +1,48 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.VC.db
+*.VC.VC.opendb
+
+# CMake / 构建输出
+out/
+build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+_deps/
+
+# 编译产物
+*.obj
+*.o
+*.ilk
+*.pdb
+*.idb
+*.exp
+*.lib
+*.dll
+*.exe
+*.dp32
+*.dp64
+
+# x64dbg SDK 链接库（通过脚本下载，不提交）
+InstructionTracer/pluginsdk/*.lib
+
+# 临时文件
+*.log
+*.tmp
+*.temp
+*~
+
+# 系统文件
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# 下载缓存
+*.zip
