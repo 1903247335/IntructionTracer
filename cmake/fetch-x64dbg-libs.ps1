@@ -1,10 +1,19 @@
-$zipUrl = "https://sourceforge.net/projects/x64dbg/files/snapshots/snapshot_2023-06-10_18-05.zip/download"
-$zipPath = Join-Path $env:TEMP "x64dbg-sdk.zip"
-$extractPath = Join-Path $env:TEMP "x64dbg-sdk-extract"
-$dest = "e:\c++\InstructionTracer\InstructionTracer\pluginsdk"
+$zipUrl = "https://downloads.sourceforge.net/project/x64dbg/snapshots/snapshot_2023-06-10_18-05.zip"
+$zipPath = Join-Path $env:TEMP "x64dbg-snapshot.zip"
+$extractPath = Join-Path $env:TEMP "x64dbg-snapshot-extract"
+$dest = Join-Path (Split-Path $PSScriptRoot -Parent) "InstructionTracer\pluginsdk"
 
-Write-Host "Downloading x64dbg SDK..."
-Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
+if (-not (Test-Path $dest)) {
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+}
+
+Write-Host "Downloading x64dbg snapshot..."
+$curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+if ($curl) {
+    & curl.exe -L $zipUrl -o $zipPath --silent --show-error
+} else {
+    Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
+}
 
 if (Test-Path $extractPath) {
     Remove-Item $extractPath -Recurse -Force

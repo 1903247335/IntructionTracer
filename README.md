@@ -10,21 +10,23 @@ x64dbg 指令跟踪插件。从当前位置开始单步执行，自动记录用�
 - **智能跳过系统模块**：进入 `ntdll.dll`、`kernel32.dll` 等系统 DLL 时自动 `StepOver`，不写入日志
 - **记录用户模块指令**：在用户模块（如目标 exe、dll）中记录地址与反汇编文本
 - **目标地址停止**：到达指定地址后自动结束跟踪并保存文件
+- **无目标持续记录**：`TraceStream` 不设终点，持续记录用户模块指令，适合 VMP 等长指令流分析
 - **手动停止**：支持 `TraceStop` 命令随时中止
 - **支持 x86 / x64**：分别编译为 `.dp32` / `.dp64`
 
 ## 工作原理
 
 ```
-TraceLog 启动
+TraceLog / TraceStream 启动
     ↓
 StepInto 执行一条指令
     ↓
 CBSTEPPED 回调触发
     ↓
-┌─ 到达目标地址？ → 记录最后一条指令 → 结束
-├─ 系统模块？     → StepOver 跳过
-└─ 用户模块？     → 写入日志 → StepInto 继续
+┌─ TraceLog 且到达目标地址？ → 记录最后一条指令 → 结束
+├─ 系统模块？               → StepOver 跳过
+└─ 用户模块？               → 写入日志 → StepInto 继续
+                              （TraceStream 仅 TraceStop 时结束）
 ```
 
 ## 环境要求
@@ -121,6 +123,17 @@ TraceLog game.exe+0x1234, D:\logs\path.txt
 3. 从当前位置开始 `StepInto`
 4. 在用户模块中逐条记录指令，直到到达目标地址
 
+### 无目标持续记录（VMP 指令流等）
+
+不指定目标地址，从当前位置开始持续记录，直到手动 `TraceStop`：
+
+```
+TraceStream C:\vmp_trace.txt
+TraceStream D:\logs\vm handler.txt
+```
+
+适用于 VMProtect 等虚拟化保护下的长指令流还原：在 VM 入口下断并暂停后执行上述命令，让程序单步跑完一段 handler，再用 `TraceStop` 结束并保存完整路径。
+
 ### 停止跟踪
 
 ```
@@ -141,7 +154,8 @@ TraceStop
 
 | 命令 | 说明 | 示例 |
 |------|------|------|
-| `TraceLog` | 开始指令跟踪 | `TraceLog 0x401500, C:\trace.txt` |
+| `TraceLog` | 开始指令跟踪（到目标地址停止） | `TraceLog 0x401500, C:\trace.txt` |
+| `TraceStream` | 无目标持续记录（手动停止） | `TraceStream C:\vmp_trace.txt` |
 | `TraceStop` | 停止当前跟踪 | `TraceStop` |
 
 > **注意**：x64dbg 命令参数以逗号 `,` 分隔，不是空格。文件路径若包含空格，请确保逗号只用于分隔「地址」和「路径」两段参数。
@@ -171,7 +185,7 @@ InstructionTracer/
 项目遵循 [x64dbg PluginTemplate](https://github.com/x64dbg/PluginTemplate) 的分层结构：
 
 - **框架层**（`pluginmain.*`）：处理 x64dbg 要求的 DLL 导出、SDK 版本信息、日志宏
-- **业务层**（`plugin.*`）：实现 `TraceLog` / `TraceStop` 命令与 `CBSTEPPED` 步进回调
+- **业务层**（`plugin.*`）：实现 `TraceLog` / `TraceStream` / `TraceStop` 命令与 `CBSTEPPED` 步进回调
 
 ### 关键 API
 
@@ -199,7 +213,10 @@ A: 请使用最新编译的版本（已包含 `/utf-8` 选项），并确保源�
 A: 单步跟踪本身较慢，这是预期行为。系统 DLL 已自动跳过以减少无关记录。
 
 **Q: 目标地址永远到不了？**  
-A: 使用 `TraceStop` 手动停止，或检查目标地址是否在可达的执行路径上。
+A: 使用 `TraceStop` 手动停止，或改用 `TraceStream` 做无目标记录，或检查目标地址是否在可达的执行路径上。
+
+**Q: 如何记录 VMP 虚拟指令流？**  
+A: 在 VM 入口暂停后执行 `TraceStream <路径>`，跑完一段 handler 后执行 `TraceStop` 保存日志。
 
 **Q: 编译提示缺少 `.lib`？**  
 A: 运行 `cmake\fetch-x64dbg-libs.ps1` 或手动将链接库放入 `InstructionTracer/pluginsdk/`。

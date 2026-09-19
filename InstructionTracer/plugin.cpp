@@ -5,6 +5,7 @@
 static std::ofstream logFile;
 static duint targetAddr = 0;
 static bool tracing = false;
+static bool targetlessMode = false;
 
 static std::string joinArgs(int argc, char** argv, int start)
 {
@@ -27,6 +28,8 @@ static void closeLog()
 static void stopTrace()
 {
     tracing = false;
+    targetlessMode = false;
+    targetAddr = 0;
     closeLog();
 }
 
@@ -41,6 +44,34 @@ static void logInstruction(duint cip)
     sprintf_s(line, "0x%p  %s\n", (void*)cip, instr.instruction);
     logFile << line;
     logFile.flush();
+}
+
+static bool beginTrace(const std::string& filepath, duint target, bool streamMode)
+{
+    if (tracing)
+    {
+        dputs("停止上一次跟踪");
+        stopTrace();
+    }
+
+    logFile.open(filepath, std::ios::out | std::ios::trunc);
+    if (!logFile.is_open())
+    {
+        dputs("日志文件打开失败");
+        return false;
+    }
+
+    tracing = true;
+    targetlessMode = streamMode;
+    targetAddr = target;
+
+    if (targetlessMode)
+        dprintf("开始无目标跟踪，日志: %s（使用 TraceStop 停止）\n", filepath.c_str());
+    else
+        dprintf("开始跟踪，目标地址: 0x%p，日志: %s\n", (void*)targetAddr, filepath.c_str());
+
+    DbgCmdExecDirect("StepInto");
+    return true;
 }
 
 static bool cbTraceStop(int argc, char** argv)
@@ -69,14 +100,8 @@ static bool cbTraceLog(int argc, char** argv)
         return false;
     }
 
-    if (tracing)
-    {
-        dputs("停止上一次跟踪");
-        stopTrace();
-    }
-
     bool ok = false;
-    targetAddr = DbgEval(argv[1], &ok);
+    const duint target = DbgEval(argv[1], &ok);
     if (!ok)
     {
         dputs("地址解析失败");
@@ -84,29 +109,26 @@ static bool cbTraceLog(int argc, char** argv)
     }
 
     const std::string filepath = joinArgs(argc, argv, 2);
-    logFile.open(filepath, std::ios::out | std::ios::trunc);
-    if (!logFile.is_open())
+    return beginTrace(filepath, target, false);
+}
+
+// 注册命令：TraceStream filepath
+// 例：TraceStream C:\vmp_trace.txt
+static bool cbTraceStream(int argc, char** argv)
+{
+    if (argc < 2)
     {
-        dputs("日志文件打开失败");
+        dputs("用法: TraceStream filepath");
         return false;
     }
 
-    tracing = true;
-    dprintf("开始跟踪，目标地址: 0x%p，日志: %s\n", (void*)targetAddr, filepath.c_str());
-
-    DbgCmdExecDirect("StepInto");
-    return true;
+    const std::string filepath = joinArgs(argc, argv, 1);
+    return beginTrace(filepath, 0, true);
 }
 
-// 导出回调，x64dbg 自动注册，勿再调用 _plugin_registercallback
-PLUG_EXPORT void CBSTEPPED(CBTYPE, PLUG_CB_STEPPED*)
+static void handleStepped(duint cip)
 {
-    if (!tracing)
-        return;
-
-    duint cip = DbgValFromString("cip");
-
-    if (cip == targetAddr)
+    if (!targetlessMode && cip == targetAddr)
     {
         if (!DbgValFromString("mod.system(cip)") && logFile.is_open())
             logInstruction(cip);
@@ -116,7 +138,7 @@ PLUG_EXPORT void CBSTEPPED(CBTYPE, PLUG_CB_STEPPED*)
         return;
     }
 
-    duint isSystem = DbgValFromString("mod.system(cip)");
+    const duint isSystem = DbgValFromString("mod.system(cip)");
 
     if (isSystem)
         DbgCmdExecDirect("StepOver");
@@ -129,13 +151,23 @@ PLUG_EXPORT void CBSTEPPED(CBTYPE, PLUG_CB_STEPPED*)
     }
 }
 
+// 导出回调，x64dbg 自动注册，勿再调用 _plugin_registercallback
+PLUG_EXPORT void CBSTEPPED(CBTYPE, PLUG_CB_STEPPED*)
+{
+    if (!tracing)
+        return;
+
+    handleStepped(DbgValFromString("cip"));
+}
+
 bool pluginInit(PLUG_INITSTRUCT* initStruct)
 {
     (void)initStruct;
 
     _plugin_registercommand(pluginHandle, "TraceLog", cbTraceLog, true);
+    _plugin_registercommand(pluginHandle, "TraceStream", cbTraceStream, true);
     _plugin_registercommand(pluginHandle, "TraceStop", cbTraceStop, true);
-    dputs("加载成功，命令: TraceLog addr, filepath | TraceStop");
+    dputs("加载成功，命令: TraceLog addr, filepath | TraceStream filepath | TraceStop");
     return true;
 }
 
@@ -143,6 +175,7 @@ void pluginStop()
 {
     stopTrace();
     _plugin_unregistercommand(pluginHandle, "TraceLog");
+    _plugin_unregistercommand(pluginHandle, "TraceStream");
     _plugin_unregistercommand(pluginHandle, "TraceStop");
 }
 
